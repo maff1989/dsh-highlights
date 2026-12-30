@@ -103,7 +103,7 @@ export function PageHeader({
           >
             <option value="">{t('page.filters.allWorkspaces')}</option>
             {facets.workspaces.map(facet => (
-              // The name is the copy; the path stays grouping identity, never text.
+              // The display label is the copy; the workspace id key stays the value, never text.
               <option key={facet.key} value={facet.key}>{`${facet.label} (${facet.count})`}</option>
             ))}
           </select>

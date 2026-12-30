@@ -171,9 +171,10 @@ rules above.
 
 ## 6. Composer insertion
 
-- **Quote text only on `0.2.2-rc.1`.** `inputActions.insertQuote` takes text
-  and no summary chip in this release, so an insertion adds the verbatim quote
-  (and, when enabled, an attribution line) rather than a removable quote chip.
+- **No display summary.** DeepSeek Harness 0.4 supports an optional display
+  summary on `inputActions.insertQuote`, but the plugin still inserts the
+  verbatim quote as the displayed quote text (and, when enabled, an attribution
+  line), without a summary.
 - **Attribution is control by config and by record metadata.**
   `insertionAttribution` is advertised to the browser half through `hello` and
   honoured there. The "— from <session> · <date>" line is added when the config

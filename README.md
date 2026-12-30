@@ -7,7 +7,7 @@
 ![The selection bar and annotation editor](assets/screenshots/selection-bar.png)
 -->
 
-> **Status:** 0.1.0 · DeepSeek Harness `>=0.2.2-rc.1 <0.3.0` · Node.js `>=24.9.0` · MIT
+> **Status:** 0.1.0 · DeepSeek Harness `>=0.4.0-rc.2 <0.5.0` · Node.js `^24.22.3 || >=26.13.1` · MIT
 > Local-first. Highlights are stored under your `DSH_HOME`, never in the Session log, and never reach a model request unless you opt in.
 
 ## Why this exists
@@ -37,8 +37,8 @@ A few principles shape it:
 
 ## Requirements
 
-- **DeepSeek Harness** `>=0.2.2-rc.1 <0.3.0` with the web GUI.
-- **Node.js** `>=24.9.0` and **pnpm 11** on `PATH`.
+- **DeepSeek Harness** `>=0.4.0-rc.2 <0.5.0` with the web GUI.
+- **Node.js** `^24.22.3 || >=26.13.1` and **pnpm 11** on `PATH`.
 - A current **Chromium-based browser** is recommended. Text colour uses the CSS Custom Highlight API; the rounded fills and bands still paint without it.
 
 ## Install

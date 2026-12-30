@@ -10,7 +10,7 @@
  * duplicate registration: we contribute data actions and `ui-context-menu`
  * renders them.
  *
- * The shapes mirror the installed rc.1 declarations
+ * The shapes mirror the installed 0.4.0-rc.2 declarations
  * (`lib/types/client/types.d.ts`: `MenuContribution`, `MenuAction`,
  * `ContextMenuTargetMap.session`, `.tab`). The `tab` owner passes a dockkit
  * `TabRecord`, whose fields are restated here because dockkit is a platform

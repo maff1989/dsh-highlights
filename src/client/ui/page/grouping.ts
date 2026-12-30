@@ -8,8 +8,9 @@
  *
  * Two vocabularies are deliberately absent from everything this module returns:
  * transcript-internal ordinals (turn/step) and absolute workspace paths. A row
- * names the workspace by its last path segment and dates itself relatively; the
- * stored ordinal and path stay in the record for reveal and grouping identity.
+ * names the workspace by its live title, then its path basename, and dates
+ * itself relatively; grouping identity is the workspace id. The stored ordinal
+ * and path stay in the record for reveal and legacy fallback.
  */
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 
@@ -109,7 +110,9 @@ export interface SessionCatalogRow {
 /** The Workspace catalog row fields the lists read. */
 export interface WorkspaceCatalogRow {
   readonly workspaceId: string
-  /** Absolute workspace path; grouping identity only, never rendered. */
+  /** User-visible workspace title; absent until the Host projects one. */
+  readonly title?: string
+  /** Main directory of the default environment; the fallback display path. */
   readonly path: string
   /** Sessions the Workspace accounts for. */
   readonly sessionIds?: readonly string[]
@@ -148,6 +151,8 @@ export interface CatalogEntry {
   /** Live title, when the catalog still knows one. */
   readonly title: string | undefined
   readonly workspaceId: string | undefined
+  /** Live workspace title, when the catalog still knows one. */
+  readonly workspaceTitle: string | undefined
   readonly workspacePath: string | undefined
   /** True when the catalog reports the Session archived. */
   readonly archived: boolean
@@ -180,9 +185,15 @@ export interface CatalogSources {
 interface MutableCatalogEntry {
   title: string | undefined
   workspaceId: string | undefined
+  workspaceTitle: string | undefined
   workspacePath: string | undefined
   archived: boolean
   available: boolean
+}
+
+/** First non-empty string of a catalog value. */
+function nonEmptyString(value: string | undefined): string | undefined {
+  return value === undefined || value === '' ? undefined : value
 }
 
 /** First non-empty title of a Session catalog row. */
@@ -198,8 +209,9 @@ function titleOfRow(row: SessionCatalogRow | undefined): string | undefined {
  *
  * The Session list decides availability: when it is known and has no row for a
  * Session, that Session is gone. The Workspace list contributes identity (which
- * workspace a Session sits in) and the archive set. Either source may be
- * missing; the result is then partial and labels fall back to stored snapshots.
+ * workspace a Session sits in, its title and path) and the archive set. Either
+ * source may be missing; the result is then partial and labels fall back to
+ * stored snapshots.
  * @param sources - the two catalog snapshots, as the platform hooks see them.
  * @returns Session id → live identity.
  */
@@ -213,7 +225,14 @@ export function buildCatalog(sources: CatalogSources): Catalog {
   const entryOf = (sessionId: string): MutableCatalogEntry => {
     let entry = entries.get(sessionId)
     if (entry === undefined) {
-      entry = { title: undefined, workspaceId: undefined, workspacePath: undefined, archived: false, available: !known }
+      entry = {
+        title: undefined,
+        workspaceId: undefined,
+        workspaceTitle: undefined,
+        workspacePath: undefined,
+        archived: false,
+        available: !known,
+      }
       entries.set(sessionId, entry)
     }
     return entry
@@ -231,9 +250,11 @@ export function buildCatalog(sources: CatalogSources): Catalog {
   if (workspaces !== undefined) {
     for (const workspace of workspaces.items) {
       const workspaceId = String(workspace.workspaceId)
+      const workspaceTitle = nonEmptyString(workspace.title)
       for (const rawId of workspace.sessionIds ?? []) {
         const entry = entryOf(String(rawId))
         entry.workspaceId = workspaceId
+        entry.workspaceTitle = workspaceTitle
         entry.workspacePath = workspace.path
       }
     }
@@ -256,6 +277,7 @@ export function catalogEntryOf(catalog: Catalog, sessionId: string): CatalogEntr
   return catalog.entries.get(String(sessionId)) ?? {
     title: undefined,
     workspaceId: undefined,
+    workspaceTitle: undefined,
     workspacePath: undefined,
     archived: false,
     // A known Session list that has no row for this Session means it is gone.
@@ -321,7 +343,7 @@ export function stateLabel(t: PageTranslate, state: RecordState): string {
 export interface WorkspaceFacet {
   /** {@link workspaceKeyOf} of the grouping. */
   readonly key: string
-  /** Display name: last path segment, the id, or {@link UNKNOWN_WORKSPACE}. */
+  /** Display name: live title, last path segment, the id, or {@link UNKNOWN_WORKSPACE}. */
   readonly label: string
   /** Number of records in the workspace. */
   readonly count: number
@@ -352,9 +374,9 @@ export interface SessionGroup {
 
 /** One workspace group: its sessions, newest first. */
 export interface WorkspaceGroup {
-  /** Grouping identity ({@link workspaceKeyOf}): a path or an id, never rendered. */
+  /** Grouping identity ({@link workspaceKeyOf}): a workspace id or path, never rendered. */
   readonly key: string
-  /** Display name: the last path segment, the id, or {@link UNKNOWN_WORKSPACE}. */
+  /** Display name: the live title, the last path segment, the id, or {@link UNKNOWN_WORKSPACE}. */
   readonly label: string
   readonly sessions: readonly SessionGroup[]
   /** Number of records in the workspace. */
@@ -374,19 +396,22 @@ export function sessionGroupKey(sessionId: string): string {
 }
 
 /**
- * Grouping key of one record's workspace: the live catalog path first, then the
- * live workspace id, then the stored path/id snapshots.
+ * Grouping key of one record's workspace: the live catalog workspace id first,
+ * then the stored workspace id, then the live/stored workspace path, then the
+ * unknown label. Only an id distinguishes two workspaces that share a path.
  * @param record - Stored record.
  * @param catalog - live catalog lookup.
- * @returns the workspace path or id when known, else {@link UNKNOWN_WORKSPACE}.
+ * @returns the workspace id or path when known, else {@link UNKNOWN_WORKSPACE}.
  */
 export function workspaceKeyOf(record: HighlightRecord, catalog: Catalog = EMPTY_CATALOG): string {
   const entry = catalogEntryOf(catalog, record.sessionId)
-  return entry.workspacePath
-    ?? entry.workspaceId
-    ?? record.workspacePath
-    ?? record.workspaceId
-    ?? UNKNOWN_WORKSPACE
+  return (
+    nonEmptyString(entry.workspaceId) ??
+    nonEmptyString(record.workspaceId) ??
+    nonEmptyString(entry.workspacePath) ??
+    nonEmptyString(record.workspacePath) ??
+    UNKNOWN_WORKSPACE
+  )
 }
 
 /**
@@ -399,26 +424,51 @@ export function workspaceBasename(path: string): string {
   return parts[parts.length - 1] ?? path
 }
 
-/**
- * Display name of one workspace grouping key.
- *
- * A path reduces to its last segment (the workspace's name); an id or the
- * unknown label is already a name and passes through.
- * @param key - workspace grouping key.
- * @returns the name the heading renders.
- */
-export function workspaceDisplayName(key: string): string {
-  return key === UNKNOWN_WORKSPACE ? key : workspaceBasename(key)
+/** A workspace label with the precedence rank of the source that produced it. */
+interface WorkspaceLabel {
+  readonly text: string
+  /** 0 = live title, 1 = path basename, 2 = id, 3 = unknown. */
+  readonly rank: number
 }
 
 /**
- * Display label of one record's workspace (name, never the absolute path).
+ * Candidate display label of one record's workspace.
+ * @param record - Stored record.
+ * @param catalog - live catalog lookup.
+ * @returns the label text and the rank of its source.
+ */
+function workspaceLabelCandidateOf(record: HighlightRecord, catalog: Catalog): WorkspaceLabel {
+  const entry = catalogEntryOf(catalog, record.sessionId)
+  const title = nonEmptyString(entry.workspaceTitle)
+  if (title !== undefined) return { text: title, rank: 0 }
+  const path = nonEmptyString(entry.workspacePath) ?? nonEmptyString(record.workspacePath)
+  if (path !== undefined) return { text: workspaceBasename(path), rank: 1 }
+  const id = nonEmptyString(entry.workspaceId) ?? nonEmptyString(record.workspaceId)
+  if (id !== undefined) return { text: id, rank: 2 }
+  return { text: UNKNOWN_WORKSPACE, rank: 3 }
+}
+
+/**
+ * More specific label of one workspace when its records disagree.
+ * @param current - label chosen so far.
+ * @param next - label of the next record.
+ * @returns the label from the more specific source, then the smaller text.
+ */
+function betterWorkspaceLabel(current: WorkspaceLabel | undefined, next: WorkspaceLabel): WorkspaceLabel {
+  if (current === undefined) return next
+  if (next.rank !== current.rank) return next.rank < current.rank ? next : current
+  return next.text < current.text ? next : current
+}
+
+/**
+ * Display label of one record's workspace: the live workspace title first, then
+ * the path basename, then the id, then {@link UNKNOWN_WORKSPACE}.
  * @param record - Stored record.
  * @param catalog - live catalog lookup.
  * @returns the workspace name, its id, or {@link UNKNOWN_WORKSPACE}.
  */
 export function workspaceLabelOf(record: HighlightRecord, catalog: Catalog = EMPTY_CATALOG): string {
-  return workspaceDisplayName(workspaceKeyOf(record, catalog))
+  return workspaceLabelCandidateOf(record, catalog).text
 }
 
 /**
@@ -495,23 +545,29 @@ export function hasActiveFilters(filters: PageFilters): boolean {
 /**
  * Derive the filter-row options from the whole (unfiltered) record set.
  * @param records - Stored records; tombstones are ignored.
- * @param catalog - live catalog lookup (labels use the workspace name).
+ * @param catalog - live catalog lookup (labels use the workspace title or name).
  * @returns workspaces and tags with their counts.
  */
 export function deriveFacets(records: readonly HighlightRecord[], catalog: Catalog = EMPTY_CATALOG): PageFacets {
-  const workspaces = new Map<string, { label: string; count: number }>()
+  const workspaces = new Map<string, { label: WorkspaceLabel; count: number }>()
   const tags = new Map<string, number>()
   for (const record of records) {
     if (record.deletedAt !== undefined) continue
     const key = workspaceKeyOf(record, catalog)
-    const workspace = workspaces.get(key) ?? { label: workspaceDisplayName(key), count: 0 }
+    const candidate = workspaceLabelCandidateOf(record, catalog)
+    let workspace = workspaces.get(key)
+    if (workspace === undefined) {
+      workspace = { label: candidate, count: 0 }
+      workspaces.set(key, workspace)
+    } else {
+      workspace.label = betterWorkspaceLabel(workspace.label, candidate)
+    }
     workspace.count += 1
-    workspaces.set(key, workspace)
     for (const tag of record.tags) tags.set(tag, (tags.get(tag) ?? 0) + 1)
   }
   return {
     workspaces: [...workspaces.entries()]
-      .map(([key, workspace]) => ({ key, label: workspace.label, count: workspace.count }))
+      .map(([key, workspace]) => ({ key, label: workspace.label.text, count: workspace.count }))
       .sort((left, right) => left.label.localeCompare(right.label) || left.key.localeCompare(right.key)),
     tags: [...tags.entries()]
       .map(([tag, count]) => ({ tag, count }))
@@ -530,17 +586,19 @@ interface SessionAccumulator {
 /** Mutable accumulator for one workspace while grouping. */
 interface WorkspaceAccumulator {
   key: string
+  label: WorkspaceLabel
   sessions: Map<string, SessionAccumulator>
 }
 
 /**
  * Group filtered records by workspace and, inside it, by session.
  *
- * Workspace identity is the live catalog path/id with the stored snapshot as
- * fallback; the heading label is its name. Sessions sort by their newest
- * record's `updatedAt` (newest first) and the records inside one session by
- * transcript position, so the page reads like the conversation itself. Titles
- * resolve live from the catalog; the newest stored snapshot is the fallback.
+ * Workspace identity is the workspace id with the stored snapshot as fallback;
+ * the heading label is the live title, then the path basename. Sessions sort by
+ * their newest record's `updatedAt` (newest first) and the records inside one
+ * session by transcript position, so the page reads like the conversation
+ * itself. Titles resolve live from the catalog; the newest stored snapshot is
+ * the fallback.
  * @param records - Records to group, in any order.
  * @param catalog - live catalog lookup.
  * @returns workspace groups in newest-first order.
@@ -549,10 +607,13 @@ export function groupRecords(records: readonly HighlightRecord[], catalog: Catal
   const workspaces = new Map<string, WorkspaceAccumulator>()
   for (const record of records) {
     const key = workspaceKeyOf(record, catalog)
+    const candidate = workspaceLabelCandidateOf(record, catalog)
     let workspace = workspaces.get(key)
     if (workspace === undefined) {
-      workspace = { key, sessions: new Map() }
+      workspace = { key, label: candidate, sessions: new Map() }
       workspaces.set(key, workspace)
+    } else {
+      workspace.label = betterWorkspaceLabel(workspace.label, candidate)
     }
     let session = workspace.sessions.get(record.sessionId)
     if (session === undefined) {
@@ -586,7 +647,7 @@ export function groupRecords(records: readonly HighlightRecord[], catalog: Catal
         )
       return {
         key: workspace.key,
-        label: workspaceDisplayName(workspace.key),
+        label: workspace.label.text,
         sessions,
         count: sessions.reduce((total, session) => total + session.records.length, 0),
         newestUpdatedAt: sessions.reduce((newest, session) => Math.max(newest, session.newestUpdatedAt), Number.NEGATIVE_INFINITY),

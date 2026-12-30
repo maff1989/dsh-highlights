@@ -179,8 +179,8 @@ export function SessionBridge({ sessionId, t, useSnap, useChat, inputActions, ac
 
   // Register this session's composer bridge for queued insertions.
   useEffect(() => insert.registerBridge(sessionId as unknown as string, {
-    // rc.1's InputActions.insertQuote takes only the text; a display summary
-    // chip arrived in a later release, so the quote is inserted verbatim here.
+    // 0.4.0-rc.2's InputActions.insertQuote accepts an optional display summary,
+    // but this plugin still inserts the quote text verbatim.
     insertQuote: text => inputActions.insertQuote(text),
     insertText: text => inputActions.insertText(text, inputActions.captureInsertion()),
   }), [inputActions, insert, sessionId])

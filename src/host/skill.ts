@@ -78,6 +78,7 @@ export function highlightSkill(): SkillRegistration {
     description: HIGHLIGHTS_SKILL_DESCRIPTION,
     content: HIGHLIGHTS_SKILL_CONTENT,
     invocation: { modelInvocable: true, userInvocable: true },
+    source: 'runtime',
   }
 }
 

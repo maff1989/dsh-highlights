@@ -27,8 +27,8 @@ import {
   stateLabel,
   worthReview,
   workspaceBasename,
-  workspaceDisplayName,
   workspaceKeyOf,
+  workspaceLabelOf,
   type PageTranslate,
 } from '../../../src/client/ui/page/grouping'
 
@@ -69,19 +69,105 @@ function record(id: string, overrides: Partial<HighlightRecord> = {}): Highlight
 }
 
 describe('workspace identity', () => {
-  it('prefers the stored path, then the id, then the unknown label', () => {
-    expect(workspaceKeyOf(record('a', { workspacePath: '/w/one', workspaceId: 'id-1' }))).toBe('/w/one')
-    expect(workspaceKeyOf(record('b', { workspaceId: 'id-2' }))).toBe('id-2')
-    expect(workspaceKeyOf(record('c'))).toBe(UNKNOWN_WORKSPACE)
-    expect(sessionLabelOf(record('d', { sessionTitle: 'Title' }))).toBe('Title')
+  it('prefers the live catalog id, then the stored id, then the path, then the unknown label', () => {
+    const catalog = buildCatalog({
+      workspaces: {
+        items: [{ workspaceId: 'live-id', path: '/live/path', sessionIds: ['s-live'] }],
+        archivedSessionIds: [],
+      },
+    })
+    expect(workspaceKeyOf(record('a', { sessionId: 's-live', workspacePath: '/w/one', workspaceId: 'stored-1' }), catalog)).toBe('live-id')
+    expect(workspaceKeyOf(record('b', { workspacePath: '/w/one', workspaceId: 'id-2' }))).toBe('id-2')
+    expect(workspaceKeyOf(record('c', { workspacePath: '/w/one' }))).toBe('/w/one')
+    expect(workspaceKeyOf(record('d'))).toBe(UNKNOWN_WORKSPACE)
+    expect(sessionLabelOf(record('e', { sessionTitle: 'Title' }))).toBe('Title')
     // A session with no resolvable title is unnamed, never rendered as its id.
-    expect(sessionLabelOf(record('e'))).toBeUndefined()
+    expect(sessionLabelOf(record('f'))).toBeUndefined()
     expect(workspaceBasename('/home/me/work/alpha')).toBe('alpha')
     expect(workspaceBasename('C:\\work\\beta')).toBe('beta')
-    // The heading names the workspace; the path stays grouping identity only.
-    expect(workspaceDisplayName('/home/me/work/alpha')).toBe('alpha')
-    expect(workspaceDisplayName('ws-42')).toBe('ws-42')
-    expect(workspaceDisplayName(UNKNOWN_WORKSPACE)).toBe(UNKNOWN_WORKSPACE)
+  })
+})
+
+describe('workspace labels', () => {
+  it('uses the live title, then the path basename, then the id, then the unknown label', () => {
+    const catalog = buildCatalog({
+      workspaces: {
+        items: [{ workspaceId: 'w-titled', title: 'Titled workspace', path: '/home/me/work/alpha', sessionIds: ['s-titled'] }],
+        archivedSessionIds: [],
+      },
+    })
+    expect(workspaceLabelOf(record('a', { sessionId: 's-titled', workspacePath: '/stale/other' }), catalog)).toBe('Titled workspace')
+    expect(workspaceLabelOf(record('b', { workspacePath: '/home/me/work/beta' }))).toBe('beta')
+    expect(workspaceLabelOf(record('c', { workspaceId: 'ws-7' }))).toBe('ws-7')
+    expect(workspaceLabelOf(record('d'))).toBe(UNKNOWN_WORKSPACE)
+  })
+
+  it('falls back to the live path basename when the workspace has no title', () => {
+    const catalog = buildCatalog({
+      workspaces: {
+        items: [{ workspaceId: 'w1', path: '/home/me/work/alpha', sessionIds: ['s1'] }],
+        archivedSessionIds: [],
+      },
+    })
+    const target = record('a', { sessionId: 's1', workspacePath: '/stale/old' })
+    expect(workspaceKeyOf(target, catalog)).toBe('w1')
+    expect(workspaceLabelOf(target, catalog)).toBe('alpha')
+  })
+})
+
+describe('workspace identity collisions', () => {
+  it('keeps workspaces that share a path apart by id', () => {
+    const records = [
+      record('one', { workspaceId: 'ws-1', workspacePath: '/home/me/work/shared', sessionId: 's1' }),
+      record('two', { workspaceId: 'ws-2', workspacePath: '/home/me/work/shared', sessionId: 's2' }),
+    ]
+    const groups = groupRecords(records)
+    expect(groups.map(group => [group.key, group.label, group.count])).toEqual([
+      ['ws-1', 'shared', 1],
+      ['ws-2', 'shared', 1],
+    ])
+    const facets = deriveFacets(records)
+    expect(facets.workspaces.map(facet => [facet.key, facet.label, facet.count])).toEqual([
+      ['ws-1', 'shared', 1],
+      ['ws-2', 'shared', 1],
+    ])
+  })
+
+  it('groups mixed id and path records by the identity each one carries', () => {
+    const records = [
+      record('with-id', { workspaceId: 'w1', workspacePath: '/work/shared' }),
+      record('path-only', { workspacePath: '/work/shared' }),
+    ]
+    const groups = groupRecords(records)
+    expect(groups).toHaveLength(2)
+    expect(groups.map(group => group.key).sort()).toEqual(['/work/shared', 'w1'])
+    expect(groups.map(group => group.label)).toEqual(['shared', 'shared'])
+    expect(deriveFacets(records).workspaces.map(facet => facet.key).sort()).toEqual(['/work/shared', 'w1'])
+
+    const catalog = buildCatalog({
+      workspaces: {
+        items: [{ workspaceId: 'w1', path: '/work/shared', sessionIds: ['s-path'] }],
+        archivedSessionIds: [],
+      },
+    })
+    const live = groupRecords([
+      record('with-id', { sessionId: 's-id', workspaceId: 'w1' }),
+      record('path-only', { sessionId: 's-path', workspacePath: '/work/shared' }),
+    ], catalog)
+    expect(live.map(group => group.key)).toEqual(['w1'])
+    expect(live[0]?.count).toBe(2)
+  })
+
+  it('keeps path-only records grouped by their path', () => {
+    const records = [
+      record('a', { workspacePath: '/home/me/work/alpha' }),
+      record('b', { workspacePath: '/home/me/work/alpha' }),
+      record('c', { workspacePath: '/home/me/work/beta' }),
+    ]
+    expect(groupRecords(records).map(group => [group.key, group.label, group.count])).toEqual([
+      ['/home/me/work/alpha', 'alpha', 2],
+      ['/home/me/work/beta', 'beta', 1],
+    ])
   })
 })
 
@@ -279,7 +365,7 @@ describe('live catalog', () => {
     const catalog = buildCatalog({
       sessions: { byId: { s1: { title: 'Live title' }, s2: { displayTitle: 'Display title' } } },
       workspaces: {
-        items: [{ workspaceId: 'w1', path: '/home/me/work/alpha', sessionIds: ['s1'] }],
+        items: [{ workspaceId: 'w1', title: 'Alpha project', path: '/home/me/work/alpha', sessionIds: ['s1'] }],
         archivedSessionIds: ['s2'],
       },
     })
@@ -287,6 +373,7 @@ describe('live catalog', () => {
     expect(catalogEntryOf(catalog, 's1')).toMatchObject({
       title: 'Live title',
       workspaceId: 'w1',
+      workspaceTitle: 'Alpha project',
       workspacePath: '/home/me/work/alpha',
       archived: false,
       available: true,
@@ -302,7 +389,7 @@ describe('live catalog', () => {
     expect(catalogEntryOf(catalog, 's2').title).toBe('Display title')
   })
 
-  it('groups by live workspace, live title and archived state', () => {
+  it('groups by live workspace id, live session title and archived state', () => {
     const records = [
       record('a', { sessionId: 's1', sessionTitle: 'Stale title', workspacePath: '/old/path' }),
       record('b', { sessionId: 's1', sessionTitle: 'Stale title', workspacePath: '/old/path' }),
@@ -315,12 +402,39 @@ describe('live catalog', () => {
       },
     })
     const groups = groupRecords(records, catalog)
-    expect(groups[0]?.key).toBe('/home/me/work/alpha')
+    expect(groups[0]?.key).toBe('w1')
     expect(groups[0]?.label).toBe('alpha')
     expect(groups[0]?.sessions[0]?.title).toBe('Live title')
 
     // The workspace filter follows the live identity too.
-    expect(filterRecords(records, { ...EMPTY_FILTERS, workspace: '/home/me/work/alpha' }, new Set(), catalog)).toHaveLength(2)
+    expect(filterRecords(records, { ...EMPTY_FILTERS, workspace: 'w1' }, new Set(), catalog)).toHaveLength(2)
+    expect(filterRecords(records, { ...EMPTY_FILTERS, workspace: '/home/me/work/alpha' }, new Set(), catalog)).toHaveLength(0)
     expect(filterRecords(records, { ...EMPTY_FILTERS, workspace: '/old/path' }, new Set(), catalog)).toHaveLength(0)
+  })
+
+  it('labels groups and facets with the live workspace title, splitting a shared path by id', () => {
+    const records = [
+      record('a', { sessionId: 's1', workspacePath: '/shared/dir', updatedAt: BASE_TIME + HOUR }),
+      record('b', { sessionId: 's2', workspacePath: '/shared/dir' }),
+    ]
+    const catalog = buildCatalog({
+      workspaces: {
+        items: [
+          { workspaceId: 'w1', title: 'Alpha project', path: '/shared/dir', sessionIds: ['s1'] },
+          { workspaceId: 'w2', title: 'Beta project', path: '/shared/dir', sessionIds: ['s2'] },
+        ],
+        archivedSessionIds: [],
+      },
+    })
+    const groups = groupRecords(records, catalog)
+    expect(groups.map(group => [group.key, group.label])).toEqual([
+      ['w1', 'Alpha project'],
+      ['w2', 'Beta project'],
+    ])
+    const facets = deriveFacets(records, catalog)
+    expect(facets.workspaces.map(facet => [facet.key, facet.label, facet.count])).toEqual([
+      ['w1', 'Alpha project', 1],
+      ['w2', 'Beta project', 1],
+    ])
   })
 })

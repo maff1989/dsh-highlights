@@ -120,7 +120,7 @@ const TOOLBAR_HEIGHT = 36
 /**
  * Chat's own text-interaction surface. ChatView always renders the container
  * and flips `aria-hidden` when the surface opens — the platform's own client
- * test asserts this exact marker, and installed 0.2.2-rc.1 renders
+ * test asserts this exact marker, and installed 0.4.0-rc.2 renders
  * `<div data-text-interaction-surface="" aria-hidden={active === null}>`.
  *
  * workaround: W2 — the platform exposes no "another selection surface is open"

@@ -5,9 +5,9 @@
  * The read pair is a paged window onto the user's highlights. The model reads
  * the store only by calling a tool — nothing is injected into a request
  * (`04-integration-patterns.md` §5 M3, §7.4) — and the Host enforces consent and
- * scope in the handler because rc.1 tool registration is global
- * (workaround: W12 — rc.1 registration is global, so subagents and Team members
- * see the tools too).
+ * scope in the handler because this plugin registers its tools globally
+ * (workaround: W12 — a global registration is visible to subagents and Team
+ * members too).
  *
  * `highlight_write` never persists. It validates and normalises proposals the
  * user can keep or dismiss, so the user — not the model — is the author of
@@ -267,12 +267,12 @@ export type HighlightAgentSurface = HighlightToolsRegistration
  *
  * Registration is a mutation of the model-facing tool set, so it happens once
  * at activation and once per explicit consent change — never per step:
- * `{when}` would run on every model step and flip the tool set between steps,
- * changing the request prefix and invalidating KV reuse from the first changed
- * token (`packages/core/tools/README.md` §KV Cache effect). With consent off,
- * nothing is registered at all, so the "no model experience" default stays
- * byte-identical. A read → read-write change leaves the read pair registered
- * and only adds the write tool; the reverse removes only the write tool.
+ * changing the tool set between steps changes the request prefix and
+ * invalidates KV reuse from the first changed token (`packages/core/tools/README.md`
+ * §KV Cache effect). With consent off, nothing is registered at all, so the
+ * "no model experience" default stays byte-identical. A read → read-write
+ * change leaves the read pair registered and only adds the write tool; the
+ * reverse removes only the write tool.
  * @param ctx - Host context whose `tools` service is mounted.
  * @param deps - the store (consent source) and optional clock.
  * @returns the sync/dispose handle; the caller owns disposal.
@@ -505,8 +505,8 @@ async function listHighlights(
   if (store.agentAccess === 'off') {
     return { items: [], shown: 0, total: 0, scope: store.agentScope, reason: 'agent-access-off' }
   }
-  // workaround: W12 — visibility cannot be restricted per agent in rc.1, so the
-  // handler enforces the user's scope against the calling session identity.
+  // workaround: W12 — this plugin registers its tools globally, so the handler
+  // enforces the user's scope against the calling session identity.
   const resolution = resolveReadScope(args.scope ?? 'session', store.agentScope, exec.agent)
   if (resolution.refusal !== undefined) {
     return { items: [], shown: 0, total: 0, scope: resolution.scope, reason: resolution.refusal }

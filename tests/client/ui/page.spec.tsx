@@ -7,7 +7,7 @@
  * ships CSS-module imports the headless test runner cannot evaluate; production
  * loads it as an external from the shell.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 
@@ -34,15 +34,24 @@ import { pageStore } from '../../../src/client/ui/page/pageStore'
 
 vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => await import('./primitives-mock'))
 
+/** Fixed clock of the fixtures: 2026-11-11T12:00:00Z. */
+const BASE_TIME = Date.UTC(2026, 10, 11, 12, 0, 0)
+const HOUR = 3_600_000
+
+// The page reads Date.now() for relative labels and the resurfacing block.
+// Pin it to the fixture clock so "Worth another look" cannot appear or vanish
+// as the wall clock advances.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(BASE_TIME)
+})
+
 afterEach(() => {
   cleanup()
   // The page store is app-scoped: every test starts from the initial view.
   pageStore.reset()
+  vi.useRealTimers()
 })
-
-/** Fixed clock of the fixtures: 2026-11-11T12:00:00Z. */
-const BASE_TIME = Date.UTC(2026, 10, 11, 12, 0, 0)
-const HOUR = 3_600_000
 
 /** Translate function backed by the real English dictionary. */
 const t: PageTranslate = (key, params) => {
@@ -377,6 +386,50 @@ describe('HighlightsPage grouping', () => {
     expect(sessions[0]).toContain('Beta one')
     expect(sessions[1]).toContain('Alpha two')
     expect(sessions[2]).toContain('Alpha one')
+  })
+
+  it('renders workspaces that share a path as separate groups and filter facets', () => {
+    const { actions } = makeActions()
+    const records = [
+      makeRecord({
+        id: 'alpha-row',
+        quote: 'alpha row',
+        sessionId: 's-alpha',
+        sessionTitle: 'Alpha session',
+        workspaceId: 'w-alpha',
+        workspacePath: '/work/shared',
+        updatedAt: BASE_TIME + HOUR,
+      }),
+      makeRecord({
+        id: 'beta-row',
+        quote: 'beta row',
+        sessionId: 's-beta',
+        sessionTitle: 'Beta session',
+        workspaceId: 'w-beta',
+        workspacePath: '/work/shared',
+        updatedAt: BASE_TIME,
+      }),
+    ]
+    renderPage(makeSnapshot(records), actions, {
+      workspaces: {
+        items: [
+          { workspaceId: 'w-alpha', title: 'Alpha project', path: '/work/shared', sessionIds: ['s-alpha'] },
+          { workspaceId: 'w-beta', title: 'Beta project', path: '/work/shared', sessionIds: ['s-beta'] },
+        ],
+        archivedSessionIds: [],
+      },
+    })
+
+    const workspaces = screen.getAllByRole('heading', { level: 2 }).map(heading => heading.textContent)
+    expect(workspaces).toHaveLength(2)
+    expect(workspaces[0]).toContain('Alpha project')
+    expect(workspaces[1]).toContain('Beta project')
+    expect(renderedQuotes()).toEqual(['alpha row', 'beta row'])
+
+    const options = within(screen.getByLabelText('Workspace'))
+      .getAllByRole('option')
+      .map(option => option.textContent)
+    expect(options).toEqual(['All workspaces', 'Alpha project (1)', 'Beta project (1)'])
   })
 
   it('falls back to the workspace id and to an unknown workspace label', () => {
@@ -872,7 +925,8 @@ describe('HighlightsPage processing cursor', () => {
 
 describe('HighlightsPage worth another look', () => {
   const DAY = 24 * 60 * 60 * 1000
-  const NOW_MS = Date.now()
+  // Same fixed clock as the rest of the suite: the fixture ages stay meaningful.
+  const NOW_MS = BASE_TIME
 
   /** One record per predicate plus a record that must never surface. */
   function worthFixture(): HighlightRecord[] {

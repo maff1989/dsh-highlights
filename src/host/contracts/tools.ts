@@ -2,22 +2,25 @@
  * Structural contract for the DSH tool registry, declared locally.
  *
  * The service is mounted by `dsh-base` (`ctx.tools`) and is present in the
- * installed runtime, but `@deepseek-ai/dsh-tools` is not a dependency of this
- * package, so its declaration is not in this program. This file restates only
- * the subset the plugin calls, exactly like `src/client/contracts/shortcuts.ts`
- * does for the shortcut service: `register()`'s shape, the definition/output
- * contract, and the calling-agent fields scope enforcement reads.
+ * installed 0.4.0-rc.2 runtime, but `@deepseek-ai/dsh-tools` is not a dependency
+ * of this package, so its declaration is not in this program. This file
+ * restates only the subset the plugin calls, exactly like
+ * `src/client/contracts/shortcuts.ts` does for the shortcut service:
+ * `register()`'s shape, the definition/output contract, and the calling-agent
+ * fields scope enforcement reads.
  *
- * Authoritative shapes (rc.2 checkout; rc.1 runtime has the same subset — the
- * only field that changed between them is `presentationMeta`, which exists in
- * both):
- * - `.dsh-src/repo/packages/core/tools/src/index.ts` — `ToolsService.register`
- *   (`:128,151`): `(definition, { when? }) => exact disposer`.
- * - `.dsh-src/repo/packages/core/tools/src/contracts.ts` — `ToolDefinition`,
+ * Authoritative shapes in the installed 0.4.0-rc.2 declarations:
+ * - `@deepseek-ai/dsh-tools/lib/types/index.d.ts` — `ToolsService.register`
+ *   takes one `ToolDefinition` and returns the exact disposer. The runtime
+ *   routes registrations through roots and per-agent scopes; this plugin still
+ *   registers globally and enforces its own consent and scope in the handler
+ *   (W12).
+ * - `@deepseek-ai/dsh-tools/lib/types/contracts.d.ts` — `ToolDefinition`,
  *   `ToolOutputDefinition`, `ToolRunContext`, `ToolExecutionInput`.
- * - `.dsh-src/repo/packages/core/tools/src/schema.ts` — `defineTool` options,
- *   which compile to this same `ToolDefinition` (`:555`).
- * - installed rc.1: `.../node_modules/@deepseek-ai/dsh-tools/lib/types/{index,contracts,schema,json-schema}.d.ts`.
+ * - `@deepseek-ai/dsh-tools/lib/types/schema.d.ts` — `defineTool` options,
+ *   which compile to this same `ToolDefinition`.
+ * - `@deepseek-ai/dsh-tools/lib/types/json-schema.d.ts` — the enforced schema
+ *   subset (`JsonSchemaNode`).
  *
  * Replaced by the real imports the day the package is added as a dependency.
  *
@@ -29,7 +32,7 @@ import type { Context } from '@deepseek-ai/cordis'
  * One text content block.
  *
  * `@deepseek-ai/dsh-llm` `TextBlock` is exactly `{ type: 'text'; text: string }`
- * (installed rc.1 `dsh-llm/lib/types/types.d.ts:53`).
+ * (0.4.0-rc.2 `dsh-llm/lib/types/types.d.ts`).
  */
 export interface ToolTextBlock {
   readonly type: 'text'
@@ -42,12 +45,14 @@ export type ToolContentBlock = ToolTextBlock
 /**
  * One raw JSON Schema node in the runtime's enforced subset.
  *
- * The subset is deliberately closed (`dsh-tools` `lib/types/json-schema.d.ts`):
- * a single `type`, `oneOf`, object `properties`/`required`/boolean
- * `additionalProperties`, array `items`, scalar `enum`/`const`, plus
- * `description`/`title`/`default`/`examples` annotations. Numeric bounds such
- * as `minimum`/`maximum` are unsupported — the tool descriptions state the
- * ranges and `execute` enforces them.
+ * The subset is deliberately closed (0.4.0-rc.2 `dsh-tools`
+ * `lib/types/json-schema.d.ts`): a single `type`, `oneOf`, object
+ * `properties`/`required`/boolean `additionalProperties`, array `items`,
+ * scalar `enum`/`const`, plus `description`/`title`/`default`/`examples`
+ * annotations. This local restatement declares only the keywords the plugin
+ * uses, omitting the `default`/`examples` annotations. Numeric bounds such as
+ * `minimum`/`maximum` are unsupported — the tool descriptions state the ranges
+ * and `execute` enforces them.
  */
 export interface ToolJsonSchema {
   readonly type?: 'object' | 'array' | 'string' | 'number' | 'integer' | 'boolean' | 'null'
@@ -65,10 +70,12 @@ export interface ToolJsonSchema {
 /**
  * The calling Agent fields a tool body may read.
  *
- * `Agent` in the installed rc.1 exposes `id` (`dsh-agent/lib/types/types.d.ts`);
- * the live runtime face augments it with `session` (`dsh-agent/lib/types/
- * runtime-types.d.ts:168`), and `Session.header.cwd` is the session's validated
- * workspace path (`dsh-session/lib/types/types.d.ts`). All fields are optional
+ * `Agent` in 0.4.0-rc.2 exposes `id`
+ * (`@deepseek-ai/dsh-agent/lib/types/types.d.ts`); the live runtime augments it
+ * with `session` (`lib/types/runtime-types.d.ts`). `Session` carries `id` and
+ * `header` (`@deepseek-ai/dsh-session/lib/types/session.d.ts`), and
+ * `header.cwd` is the session's validated workspace path
+ * (`@deepseek-ai/dsh-session/lib/types/types.d.ts`). All fields are optional
  * here because a tool must behave safely when the executor supplies no caller
  * identity.
  */
@@ -85,7 +92,7 @@ export interface ToolCallingAgent {
 /**
  * Execution context handed to {@link ToolDefinition.execute}.
  *
- * The full rc.1 `ToolRunContext` extends `ToolExecution` (call identity,
+ * The full 0.4.0-rc.2 `ToolRunContext` extends `ToolExecution` (call identity,
  * arguments, signal, `deferContext()`, `concludeTurn()`). These read tools use
  * only the calling agent; the rest is intentionally not restated.
  */
@@ -111,8 +118,8 @@ export interface ToolOutputDefinition {
   /**
    * Pure replayable presentation projection persisted as `tool/result.meta`
    * and read by the Web `tool.call.toolview` card. Optional in the runtime;
-   * when declared it MUST return lossless JSON (rc.1 pipeline throws on an
-   * `undefined` projection), so the plugin always returns an object here.
+   * when declared it MUST return lossless JSON (the 0.4.0-rc.2 pipeline rejects
+   * a non-lossless projection), so the plugin always returns an object here.
    * @param args - validated model arguments.
    * @param value - canonical value produced by {@link ToolDefinition.execute}.
    * @returns the UI metadata payload.
@@ -122,8 +129,10 @@ export interface ToolOutputDefinition {
 
 /**
  * One registry-ready tool (`ToolDefinition`), minus the fields this plugin
- * does not use (`projectContent`, `finalizeContent`, `presentCall`,
- * `presentResult`, `timeoutMs`, `deferLoading`).
+ * does not use. The 0.4.0-rc.2 definition also carries execution and
+ * presentation fields (`projectContent`, `finalizeContent`, `presentCall`,
+ * `presentResult`, `timeoutMs`) plus `guidance`, `host`, `origin`, and
+ * `resolveHost`.
  */
 export interface ToolDefinition {
   /** Unique model-facing tool name, lowercase `snake_case`. */
@@ -149,32 +158,19 @@ export interface ToolDefinition {
   execute(args: unknown, exec: ToolRunContext): Promise<unknown>
 }
 
-/** One step-time activation condition (`ToolRegistrationOptions.when`). */
-export interface ToolActivationContext {
-  /** Agent preparing the step. */
-  readonly agent: unknown
-}
-
-/** Registration options accepted by {@link ToolService.register}. */
-export interface ToolRegistrationOptions {
-  /** Optional step-time condition; deliberately unused (see `tools.ts`). */
-  readonly when?: (context: ToolActivationContext) => boolean | Promise<boolean>
-}
-
 /**
  * The registry methods this plugin calls.
  *
- * `register()` returns the exact disposer that unregisters the tool
- * (`dsh-tools` `src/index.ts:151`).
+ * `register()` takes one definition and returns the exact disposer that
+ * unregisters the tool (0.4.0-rc.2 `ToolsService.register`).
  */
 export interface ToolService {
   /**
-   * Register a tool globally or in the calling scope.
+   * Register a tool in the calling scope (globally for this plugin).
    * @param definition - schema, output contract and execution.
-   * @param options - optional step-time activation condition.
    * @returns the exact disposer that unregisters the tool.
    */
-  register(definition: ToolDefinition, options?: ToolRegistrationOptions): () => void
+  register(definition: ToolDefinition): () => void
 }
 
 declare module '@deepseek-ai/cordis' {

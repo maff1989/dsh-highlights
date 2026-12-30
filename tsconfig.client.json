@@ -1,0 +1,13 @@
+{
+	"extends": "./tsconfig.base.json",
+	"include": [
+		"src/client/**/*.ts",
+		"src/client/**/*.tsx",
+		"src/shared/**/*.ts",
+		"tests/client/**/*.ts",
+		"tests/client/**/*.tsx",
+		"tests/contracts/**/*.ts",
+		"tests/shared/**/*.ts",
+		"tests/architecture/**/*.ts"
+	]
+}

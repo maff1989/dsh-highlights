@@ -6,9 +6,9 @@
  * fully controlled through `collapsed`/`onToggle`. The headings stay in the
  * accessibility tree while collapsed, which keeps the page navigable by heading.
  *
- * Headings name things the way a person would: the workspace's last path
- * segment, the live session title, and a localised "Untitled session" when no
- * title is known.
+ * Headings name things the way a person would: the live workspace title (with
+ * the path basename as fallback), the live session title, and a localised
+ * "Untitled session" when no title is known.
  */
 import { useId } from 'react'
 import type { ReactNode } from 'react'
